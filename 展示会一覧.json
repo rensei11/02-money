@@ -1077,7 +1077,12 @@
       "nightText": "付与時期：イベント視聴分は2027年1月中予定（審査後、申込メールアドレスへ送付）。資料請求分は審査完了後に送付、審査から配送まで約1か月半かかる場合あり。視聴＋アンケート特典は1社につき500円で、各セッションに人数上限あり。",
       "_kinds": [
         "exhibition"
-      ]
+      ],
+      "planning": {
+        "planned": true,
+        "interested": false,
+        "ignored": false
+      }
     },
     {
       "id": "money-sbbit-security-management-winter-2026121011",
