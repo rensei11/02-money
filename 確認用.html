@@ -86,6 +86,7 @@ th:last-child,td:last-child{border-right:0}
 .next-plan-item-date-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:5px}
 .next-plan-item-date-row .next-plan-item-date{margin:0}
 .next-plan-item-head .next-plan-name{margin-left:1ch}
+.money-tidy{margin:8px 0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper)}.money-tidy summary{cursor:pointer;font-weight:700}.money-tidy p{font-size:.85rem;margin:.45em 0}.money-tidy-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:.45em 0}.money-tidy ul{max-height:16rem;overflow:auto;list-style:none;padding:0;margin:.4em 0}.money-tidy li{padding:.35em 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.money-tidy small{display:block;color:var(--muted)}.money-tidy [role=status]{color:var(--muted);font-size:.85rem}
 </style>
 </head>
 <body>
@@ -111,6 +112,19 @@ th:last-child,td:last-child{border-right:0}
         <label class="hide-ignored-label"><input id="hideIgnoredToggle" type="checkbox">未登録を非表示</label>
         <label class="hide-ignored-label"><input id="highOnlyToggle" type="checkbox">高評価のみ表示</label>
       </div>
+      <details id="moneyTidyPanel" class="money-tidy">
+        <summary>一括整理 <span id="moneyTidyBadge"></span></summary>
+        <p>選んだ候補を、このブラウザーの一覧から隠します。削除・GitHubへの送信・端末間の同期はしません。</p>
+        <div class="money-tidy-actions">
+          <label>表示 <select id="moneyTidyFilter"><option value="reviewFirst">優先候補</option><option value="reviewLater">その他の終了分</option><option value="protected">保護・保留中</option><option value="hidden">非表示・再表示</option></select></label>
+          <button type="button" id="moneyTidySelect">表示中を全選択</button>
+          <button type="button" id="moneyTidyClear">選択解除</button>
+          <button type="button" id="moneyTidyApply">選択分を非表示</button>
+          <button type="button" id="moneyTidyRestoreAll">すべて再表示</button>
+        </div>
+        <div id="moneyTidyState" role="status"></div>
+        <ul id="moneyTidyRows"></ul>
+      </details>
       <section class="calendar-panel" aria-label="年月の絞り込み">
         <div class="calendar-left">
           <div class="calendar-jump"><span class="calendar-title-inline">年月の絞り込み</span><span class="calendar-start-label">表の表示開始月</span><select id="calendarYear" class="calendar-year" aria-label="表の年"></select><div id="monthJump" class="month-jump"></div></div>
@@ -251,6 +265,7 @@ function kindLabel(e){
   return ks.map(k=>k==='exhibition'?'オンライン':'オフライン').join('＋');
 }
 function passesCommonFilters(e){
+  if(moneyTidy.isHidden(e.id))return false;
   if(kindFilter!=='both'&&!eventKinds(e).includes(kindFilter))return false;
   if(hideIgnored&&flag(e).ignored)return false;
   return true;
@@ -1651,6 +1666,7 @@ function updateModeCounts(){
   document.querySelectorAll('[data-mode-count]').forEach(el=>{el.textContent=(counts[el.dataset.modeCount]||0)+'件';});
 }
 function render(){
+  moneyTidy.sync();
   updateEndProcessButton();
   updateModeCounts();
   document.body.classList.toggle('planned-view',mode==='planned');
@@ -1918,6 +1934,256 @@ async function savePendingBrowserDataToGitHub(){
     refreshGitHubSaveButton();
   }
 }
+function previewMoneyCleanup(input, today) {
+  const validDay = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s)
+    && Number.isFinite(Date.parse(s + 'T00:00:00Z'))
+    && new Date(s + 'T00:00:00Z').toISOString().slice(0, 10) === s;
+  if (!validDay(today)) throw new Error('日本時間の基準日を YYYY-MM-DD で指定してください');
+  const list = (obj, field, label) => {
+    if (!Array.isArray(obj?.[field])) throw new Error(label + ' が未取得か不正です');
+    return obj[field];
+  };
+  const norm = s => String(s || '').toLowerCase().replace(/[\s　・･｜|™®【】\[\]（）()‐\-–—'’:"：～〜]/g, '');
+  const own = (obj, key) => Object.prototype.hasOwnProperty.call(obj || {}, key);
+  const files = list(input.manifest, 'reportFiles', '実地レポート目録');
+  if (!files.length || new Set(files).size !== files.length || files.some(p => typeof p !== 'string' || !p))
+    throw new Error('実地レポート目録の参照先を確認できません');
+  const reports = [...list(input.manifest, 'reports', '実地レポート目録'),
+    ...files.flatMap(p => list(own(input.reportPacks, p) ? input.reportPacks[p] : null, 'reports', p))];
+  if (reports.some(r => !r || typeof r.id !== 'string' || !r.id.length))
+    throw new Error('実地レポートのIDが不正です');
+  const ids = (rows, label) => {
+    const seen = new Set();
+    for (const row of rows) {
+      if (typeof row?.id !== 'string' || !row.id.trim() || seen.has(row.id))
+        throw new Error(label + ' に空または重複したIDがあります');
+      seen.add(row.id);
+    }
+    return seen;
+  };
+  const all = [['展示会一覧.json', input.exhibitions], ['イベント一覧.json', input.events]]
+    .flatMap(([file, ledger]) => list(ledger, 'events', file).map(e => ({file, e})));
+  ids(all.map(x => x.e), '台帳');
+  const unattended = list(input.unattended, 'events', '未参加イベント');
+  const missed = ids(unattended, '未参加イベント');
+  const sameNameUrl = (a, b) => !!norm(a.name) && norm(a.name) === norm(b.name)
+    && typeof a.url === 'string' && !!a.url.trim() && a.url.trim() === String(b.url || '').trim();
+  const notes = /^(?:区分|日程原文|形式|受付状況|所要時間|会社メール条件|SMS認証|付与時期|備考|理由)[：:]/;
+  const personal = /未着|まだ届|未受領|受取待ち|受領待ち|受領済|受取済|受け取った|当選済|参加済|視聴済|登録済|応募済|応募した|申込済|申し込み済|回答済|提出済|アンケ(?:ート)?(?:回答)?済/;
+  const publicDatedPayout = /^付与時期[：:].*(?:20\d\d\s*(?:年|[/.-])|[0-9０-９]+月)/;
+  const uncertainPayout = /^(?:受領状況|受取状況|受け取り状況|入金状況|送付予定|発送予定|配布予定|付与予定|当選通知予定)[：:]|(?:受領|受取|受け取り|送付|発送|配布|付与|当選通知).{0,14}(?:未確認|不明|未定|調査中)|当選者.{0,24}通知.{0,12}(?:未確認|不明|未定)|(?:送付|発送|配布|付与|当選通知).{0,28}(?:20\d\d\s*(?:年|[/.-])|[0-9]+月).{0,14}予定|^付与時期[：:]\s*(?:未確認|不明|未定|公式告知では確認できない)/;
+  const openEnded = (e, lines) => [e.dateText, ...lines.filter(l => /^日程原文[：:]/.test(l)).map(l => l.replace(/^日程原文[：:]/, ''))]
+    .some(s => {
+      s = String(s || '').normalize('NFKC').trim();
+      if (/(?:ほか|他日程|終了日未定|随時|なくなり次第|無くなり次第|定員到達|先着到達)/.test(s)) return true;
+      if (!/[～〜~]/.test(s)) return false;
+      if (/^\s*[～〜~]\s*\d{4}-\d{2}-\d{2}\s*$/.test(s)) return false;
+      return !/\d{1,2}:\d{2}\s*[～〜~]\s*\d{1,2}:\d{2}\s*$/.test(s);
+    });
+  const known = new Set(['id','date','endDate','dateText','name','url','venue','conditionLines','rating',
+    'nightTime','nightText','attendanceStatus','visitDates','_kind','_kinds','planning','historySource','sourceReportId']);
+  const result = { reviewFirst: [], reviewLater: [], protected: [], notExpired: [], dateUnknown: [] };
+  for (const {file, e} of all) {
+    if (!Array.isArray(e.conditionLines) || e.conditionLines.some(x => typeof x !== 'string'))
+      throw new Error('条件欄の形式が不正です: ' + e.id);
+    const rawDate = e.endDate || e.date || '';
+    const lines = String(e.nightText || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    const noConfirmedEnd = !e.endDate && openEnded(e, lines);
+    const dateOK = validDay(e.date) && validDay(rawDate) && rawDate >= e.date && !noConfirmedEnd;
+    const evidence = [];
+    if (e.planning && (typeof e.planning !== 'object' || Object.keys(e.planning).length)) evidence.push('登録・予定の記録');
+    if (e.attendanceStatus || e.visitDates?.length || missed.has(e.id) || unattended.some(r => sameNameUrl(e, r))) evidence.push('参加・未参加の記録');
+    if (e.sourceReportId || reports.some(r => norm(e.name) && norm(r.name) === norm(e.name)
+      && (sameNameUrl(e, r) || r.scheduledDate === e.date || (dateOK && validDay(r.date) && r.date >= e.date && r.date <= rawDate))))
+      evidence.push('実地レポートとの関連');
+    if (e.historySource || e.rating || e.nightTime || e.conditionLines.some(l => /^\s*名前コード[：:]/.test(l))
+      || lines.some(l => !notes.test(l))) evidence.push('個別メモ・評価・履歴');
+    if (lines.some(l => /^受領状態[：:]/.test(l) || personal.test(l)) || e.conditionLines.some(l => personal.test(l)))
+      evidence.push('応募・受領に関する記録');
+    if (Object.keys(e).some(k => !known.has(k))) evidence.push('未確認の項目あり');
+    const item = { file, id: e.id, name: e.name || '', endDate: dateOK ? rawDate : '' };
+    const add = (key, reasons) => result[key].push({...item, reasons});
+    if (evidence.length) { add('protected', evidence); continue; }
+    if (!dateOK) { add('dateUnknown', [noConfirmedEnd ? '先着終了・別日程を含むなど、終了日が確定していない' : '有効な開催期間が確認できない']); continue; }
+    if (rawDate >= today) { add('notExpired', ['終了日が今日以降']); continue; }
+    if ([...lines, ...e.conditionLines].some(l => uncertainPayout.test(l.normalize('NFKC').trim()))) {
+      add('protected', ['受領状況・送付予定を要確認']); continue;
+    }
+    if (lines.some(l => publicDatedPayout.test(l))) { add('protected', ['付与時期の明記あり。配布状況を要確認']); continue; }
+    const low = lines.some(l => /^区分[：:]\s*対象外・低優先\s*$/.test(l));
+    const onlyLottery = e.conditionLines.some(l => /^抽選[：:]/.test(l))
+      && e.conditionLines.every(l => /^(?:抽選|条件|回答締切|応募期限|回答期限|締切|注意|アンケート協力企業|応募規約)[：:]/.test(l));
+    if (low || onlyLottery) add('reviewFirst', ['開催期間終了', low ? '台帳で対象外・低優先' : '特典欄は抽選のみ']);
+    else add('reviewLater', ['開催期間終了。低優先と決められる根拠なし']);
+  }
+  for (const bucket of Object.values(result)) bucket.sort((a,b) => a.endDate.localeCompare(b.endDate) || a.id.localeCompare(b.id));
+  return { today, total: all.length, ...result };
+}
+const moneyTidy=(()=>{
+  const key='02-money:確認用:一括整理:非表示:v1';
+  const $=id=>document.getElementById('moneyTidy'+id);
+  const panel=$('Panel'),filter=$('Filter'),rows=$('Rows'),state=$('State');
+  const selectedIds=new Set(), owns=(o,k)=>Object.prototype.hasOwnProperty.call(o||{},k);
+  let inputs=null, prefs=new Set(), eligible=new Map(), held=[], hiddenRows=[], failure='', notice='';
+  let badPrefs=false, stored={};
+  function readPrefs(){
+    const raw=localStorage.getItem(key)||'[]';
+    let saved;
+    try{saved=JSON.parse(raw);}catch(_){saved=null;}
+    if(!Array.isArray(saved)||saved.some(id=>typeof id!=='string'||!id.trim())){
+      badPrefs=true;throw new Error('非表示設定を読み込めません。必要なら「非表示設定を初期化」を押してください。');
+    }
+    return new Set(saved);
+  }
+  function localGuard(e){
+    const id=e.id;
+    return owns(flags,id)||owns(endDrafts,id)||owns(endBackups,id)||owns(eventEditDrafts,id)
+      || [FLAGS_KEY,END_DRAFTS_KEY,END_BACKUPS_KEY,EVENT_EDIT_DRAFTS_KEY].some(k=>owns(stored[k],id))
+      || owns(stored[EDIT_PATCH_KEY]?.patches,id)
+      || (Array.isArray(stored[EDIT_PATCH_KEY]?.deletedIds)&&stored[EDIT_PATCH_KEY].deletedIds.includes(id))
+      || (Array.isArray(stored[EDIT_PATCH_KEY]?.newEvents)&&stored[EDIT_PATCH_KEY].newEvents.some(x=>x?.id===id))
+      || dirtyIds.has(id)||owns(editDraft.patches,id)||editDraft.deletedIds.includes(id)
+      || editDraft.newEvents.some(x=>x.id===id)||!officialEventsById.has(id)
+      || (selectedEndEventId===id&&!endProcessModal.hidden)||(selectedEventEditId===id&&!eventEditModal.hidden)
+      || !!reportFor(e)||reports.some(r=>norm(r.name)===norm(e.name)&&!!norm(e.name)&&!!e.url&&r.url===e.url);
+  }
+  function visible(){
+    const mode=filter.value;
+    if(mode==='hidden')return hiddenRows;
+    if(mode==='protected')return held;
+    return [...eligible.values()].filter(x=>x.group===mode&&!prefs.has(x.id));
+  }
+  function controls(){
+    const view=visible(), rest=filter.value==='hidden', select=filter.value!=='protected'&&!failure&&!!inputs;
+    const count=select?view.filter(x=>selectedIds.has(x.id)).length:0;
+    $('Select').disabled=!select||!view.length||count===view.length;
+    $('Clear').disabled=!count;
+    $('Apply').textContent=rest?'選択分を再表示':'選択分を非表示';
+    $('Apply').disabled=!count;
+    $('RestoreAll').textContent=badPrefs?'非表示設定を初期化':'すべて再表示';
+    $('RestoreAll').disabled=!badPrefs&&(!!failure||!inputs||!prefs.size);
+    $('Badge').textContent=hiddenRows.filter(x=>eligible.has(x.id)).length+'件非表示';
+    state.textContent=failure||(!inputs?'保護情報を読み込んでいます。':'表示 '+view.length+'件 / 選択 '+count+'件'+(notice?'。'+notice:''));
+  }
+  function paint(){
+    const view=visible(),select=filter.value!=='protected';
+    const markup=view.map(x=>{
+      const title=esc(x.name||'現在の台帳にない項目');
+      const checked=selectedIds.has(x.id)?' checked':'';
+      const why=esc([x.endDate, ...x.reasons].filter(Boolean).join(' / '));
+      return '<li>'+(select?'<label><input type="checkbox" data-tidy-id="'+esc(x.id)+'"'+checked+'> '+title+'</label>':title)
+        +'<small>'+why+'</small></li>';
+    });
+    rows.innerHTML=markup.length?markup.join(''):'<li>この区分に項目はありません。</li>';
+    controls();
+  }
+  function sync(){
+    eligible=new Map();held=[];hiddenRows=[];failure='';badPrefs=false;stored={};
+    if(inputs){
+      try{
+        prefs=readPrefs();
+        if(!inputs.unattended)throw new Error('未参加記録を確認できないため、非表示は適用していません。');
+        for(const k of [FLAGS_KEY,END_DRAFTS_KEY,END_BACKUPS_KEY,EVENT_EDIT_DRAFTS_KEY,EDIT_PATCH_KEY]){
+          const raw=localStorage.getItem(k);
+          if(raw!==null){const o=JSON.parse(raw);if(!o||typeof o!=='object'||Array.isArray(o))throw new Error('ブラウザーの下書き情報を確認できません。');stored[k]=o;}
+        }
+        const classify=list=>previewMoneyCleanup({...inputs,
+          exhibitions:{events:list.filter(e=>e._kind!=='gathering')},
+          events:{events:list.filter(e=>e._kind==='gathering')}
+        },todayISO());
+        const result=classify(events), official=classify([...officialEventsById.values()]);
+        const officialEligible=new Set([...official.reviewFirst,...official.reviewLater].map(x=>x.id));
+        const byId=new Map(events.map(e=>[e.id,e]));
+        held=[...result.protected,...result.dateUnknown,...result.notExpired];
+        for(const group of ['reviewFirst','reviewLater']){
+          for(const x of result[group]){
+            if(!officialEligible.has(x.id)||localGuard(byId.get(x.id)))held.push({...x,reasons:[...x.reasons,'確定済みの記録・このブラウザーの予定や下書き等があるため保護']});
+            else eligible.set(x.id,{...x,group});
+          }
+        }
+        const known=new Map(held.map(x=>[x.id,x]));
+        hiddenRows=[...prefs].map(id=>{
+          if(eligible.has(id))return eligible.get(id);
+          const x=known.get(id);
+          return x?{...x,reasons:[...x.reasons,'保護のため一覧に再表示中']}:{
+            id,name:'現在の台帳にない項目',reasons:['以前の非表示指定を解除できます']
+          };
+        });
+      }catch(err){
+        eligible=new Map();held=[];hiddenRows=[];
+        failure=(err?.message||'保護情報を確認できません。')+' 一覧はそのまま表示します。';
+      }
+    }
+    const shown=new Set(visible().map(x=>x.id));for(const id of selectedIds)if(!shown.has(id))selectedIds.delete(id);
+    if(panel.open)paint();else controls();
+  }
+  function apply(all=false){
+    notice='';sync();
+    if(all&&badPrefs){
+      try{localStorage.removeItem(key);}catch(_){state.textContent='非表示設定を初期化できませんでした。';return;}
+      notice='非表示設定だけを初期化しました。';selectedIds.clear();render();return;
+    }
+    if(failure||!inputs||filter.value==='protected'&&!all)return;
+    const restoring=all||filter.value==='hidden';
+    const ids=all?[...prefs]:visible().filter(x=>selectedIds.has(x.id)).map(x=>x.id);
+    if(!ids.length)return;
+    const next=new Set(prefs);
+    for(const id of ids){if(restoring)next.delete(id);else if(eligible.has(id))next.add(id);}
+    try{localStorage.setItem(key,JSON.stringify([...next]));}
+    catch(_){notice='設定を保存できませんでした。';controls();return;}
+    notice=ids.length+'件の'+(restoring?'非表示指定を解除しました。':'非表示設定を保存しました。');
+    selectedIds.clear();render();
+  }
+  let pendingInputs=null, scheduled=false, idleObserver=null;
+  function flushRender(){
+    scheduled=false;
+    if(editing||!endProcessModal.hidden||!eventEditModal.hidden){
+      if(!idleObserver){
+        idleObserver=new MutationObserver(requestRender);
+        for(const modal of [endProcessModal,eventEditModal])idleObserver.observe(modal,{attributes:true,attributeFilter:['hidden']});
+        idleObserver.observe(document.body,{attributes:true,attributeFilter:['class']});
+      }
+      return;
+    }
+    if(idleObserver){idleObserver.disconnect();idleObserver=null;}
+    if(pendingInputs){inputs=pendingInputs;pendingInputs=null;}
+    if(inputs)render();
+  }
+  function requestRender(){
+    if(!scheduled){scheduled=true;queueMicrotask(flushRender);}
+  }
+  window.addEventListener('storage',e=>{
+    if((!inputs&&!pendingInputs)||e.storageArea!==localStorage)return;
+    if(e.key===null||[key,FLAGS_KEY,END_DRAFTS_KEY,END_BACKUPS_KEY,EVENT_EDIT_DRAFTS_KEY,EDIT_PATCH_KEY].includes(e.key))requestRender();
+  });
+  panel.addEventListener('toggle',()=>{notice='';sync();});
+  filter.addEventListener('change',()=>{selectedIds.clear();notice='';sync();});
+  rows.addEventListener('change',e=>{
+    const cb=e.target.closest('[data-tidy-id]');if(!cb)return;
+    const id=cb.dataset.tidyId;
+    if(cb.checked)selectedIds.add(id);else selectedIds.delete(id);
+    controls();
+  });
+  $('Select').addEventListener('click',()=>{visible().forEach(x=>selectedIds.add(x.id));paint();});
+  $('Clear').addEventListener('click',()=>{selectedIds.clear();paint();});
+  $('Apply').addEventListener('click',()=>apply());
+  $('RestoreAll').addEventListener('click',()=>apply(true));
+  return {
+    sync, isHidden:id=>prefs.has(id)&&eligible.has(id),
+    start(manifest,files,parts,unattended){
+      pendingInputs={manifest,reportPacks:Object.fromEntries(files.map((p,i)=>[p,parts[i]])),unattended};
+      requestRender();
+    },
+    async readUnattended(){
+      const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),3500);
+      try{
+        const r=await fetch('未参加イベント.json?v='+Date.now(),{cache:'no-store',signal:controller.signal});
+        return r.ok?await r.json():null;
+      }catch(_){return null;}
+      finally{clearTimeout(timeout);}
+    }
+  };
+})();
 githubSaveBtn.addEventListener('click',savePendingBrowserDataToGitHub);
 
 const backToTop=document.getElementById('backToTop');
@@ -1958,6 +2224,7 @@ document.getElementById('calendarYear').addEventListener('change',e=>{
     try{endDrafts=JSON.parse(localStorage.getItem(END_DRAFTS_KEY)||'{}')}catch(_){endDrafts={}}
     try{endBackups=JSON.parse(localStorage.getItem(END_BACKUPS_KEY)||'{}')}catch(_){endBackups={}}
     try{eventEditDrafts=JSON.parse(localStorage.getItem(EVENT_EDIT_DRAFTS_KEY)||'{}')}catch(_){eventEditDrafts={}}
+    const tidyUnattended=moneyTidy.readUnattended();
     const [g,x,m]=await Promise.all([
       fetch('イベント一覧.json?v='+Date.now(),{cache:'no-store'}),
       fetch('展示会一覧.json?v='+Date.now(),{cache:'no-store'}),
@@ -1984,6 +2251,7 @@ document.getElementById('calendarYear').addEventListener('change',e=>{
     refreshEditBar();
     render();
     refreshGitHubSaveButton();
+    void tidyUnattended.then(unattended=>moneyTidy.start(mj,files,parts,unattended));
     const loadStatus=document.getElementById('loadStatus');
     if(loadStatus){
       loadStatus.textContent='読込完了：オフライン主区分'+((gj.events||[]).length)+'件 / オンライン主区分'+((xj.events||[]).length)+'件 / レポート'+reports.length+'件';
