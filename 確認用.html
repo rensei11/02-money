@@ -1972,6 +1972,15 @@ function previewMoneyCleanup(input, today) {
   const personal = /未着|まだ届|未受領|受取待ち|受領待ち|受領済|受取済|受け取った|当選済|参加済|視聴済|登録済|応募済|応募した|申込済|申し込み済|回答済|提出済|アンケ(?:ート)?(?:回答)?済/;
   const publicDatedPayout = /^付与時期[：:].*(?:20\d\d\s*(?:年|[/.-])|[0-9０-９]+月)/;
   const uncertainPayout = /^(?:受領状況|受取状況|受け取り状況|入金状況|送付予定|発送予定|配布予定|付与予定|当選通知予定)[：:]|(?:受領|受取|受け取り|送付|発送|配布|付与|当選通知).{0,14}(?:未確認|不明|未定|調査中)|当選者.{0,24}通知.{0,12}(?:未確認|不明|未定)|(?:送付|発送|配布|付与|当選通知).{0,28}(?:20\d\d\s*(?:年|[/.-])|[0-9]+月).{0,14}予定|^付与時期[：:]\s*(?:未確認|不明|未定|公式告知では確認できない)/;
+  const datedPayout = value => {
+    const line=value.normalize('NFKC').trim();
+    const date=/(?:20\d{2}\s*年\s*)?\d{1,2}\s*月(?:\s*\d{1,2}\s*日)?|(?:20\d{2}\s*[/.\-]\s*)?\b\d{1,2}\s*[/.-]\s*\d{1,2}\b/;
+    if(!date.test(line))return false;
+    const reward=/(?:ギフト(?:コード|券|カード)?|賞品|景品|謝礼|特典|当選|ポイント|商品券|金券|クーポン)/;
+    if(!reward.test(line)&&/(?:資料|書類|申請書|応募用紙|参加証|案内状).{0,24}(?:発送|送付|配布)/.test(line))return false;
+    return /(?:発送|送付|付与|振込|入金|当選通知)/.test(line)
+      || (reward.test(line)&&/(?:配布|贈呈|進呈|プレゼント|お届け|届く|通知|配信|配送)/.test(line));
+  };
   const openEnded = (e, lines) => [e.dateText, ...lines.filter(l => /^日程原文[：:]/.test(l)).map(l => l.replace(/^日程原文[：:]/, ''))]
     .some(s => {
       s = String(s || '').normalize('NFKC').trim();
@@ -2006,7 +2015,7 @@ function previewMoneyCleanup(input, today) {
     if (evidence.length) { add('protected', evidence); continue; }
     if (!dateOK) { add('dateUnknown', [noConfirmedEnd ? '先着終了・別日程を含むなど、終了日が確定していない' : '有効な開催期間が確認できない']); continue; }
     if (rawDate >= today) { add('notExpired', ['終了日が今日以降']); continue; }
-    if ([...lines, ...e.conditionLines].some(l => uncertainPayout.test(l.normalize('NFKC').trim()))) {
+    if ([...lines, ...e.conditionLines].some(l => (uncertainPayout.test(l.normalize('NFKC').trim()) || datedPayout(l)))) {
       add('protected', ['受領状況・送付予定を要確認']); continue;
     }
     if (lines.some(l => publicDatedPayout.test(l))) { add('protected', ['付与時期の明記あり。配布状況を要確認']); continue; }

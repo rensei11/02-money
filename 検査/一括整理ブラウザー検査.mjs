@@ -63,7 +63,8 @@ async function make(html,options={}){
      const path=decodeURIComponent(u.pathname.slice('/02-money/'.length));
      if(path==='確認用.html') return r.fulfill({contentType:'text/html; charset=utf-8',body:html});
      if(path==='未参加イベント.json'&&options.missing)return r.fulfill({status:503,body:'fixture 503'});
-     if(Object.hasOwn(db,path))return r.fulfill({contentType:'application/json; charset=utf-8',body:JSON.stringify(db[path])});
+     const data=options.fixture??db;
+     if(Object.hasOwn(data,path))return r.fulfill({contentType:'application/json; charset=utf-8',body:JSON.stringify(data[path])});
    }
    if(u.origin===workerOrigin){
      workerLog.push([m,u.pathname,req.postDataJSON?.()??null]);
@@ -204,6 +205,27 @@ try{
      await second.locator('#eventEditClose').click();
      await second.locator('#body [data-event-id="'+sony+'"]').waitFor({state:'attached'});
      await a.context.close();
+   });
+   await assertLog('送付日の書き順や表記が違っても保護し、締切や資料送付だけなら候補に残す',async()=>{
+     const ci=structuredClone(input);
+     const baseRow={date:'2026-12-01',endDate:'2026-12-01',dateText:'2026-12-01',url:'',venue:'',rating:'',nightTime:'',nightText:'',attendanceStatus:'',visitDates:[]};
+     const scenarios=[
+       ['payout-a','2027年1月15日までにギフトコードを送付'],
+       ['payout-b','ギフトコードの発送は1/15'],
+       ['payout-c','12/25に特典を配布予定'],
+       ['payout-d','付与は2027-01-15'],
+       ['payout-e','２／１５にクーポンを配信'],
+       ['deadline-control','2027年1月15日締切。指定のフォームに入力'],
+       ['document-control','資料を1/15までに送付'],
+     ];
+     for(const [id,cond] of scenarios)
+       ci['展示会一覧.json'].events.push({...baseRow,id,name:'検査項目 '+id,conditionLines:['抽選：ギフト1名','条件：'+cond]});
+     const x=await make(candidate,{fixture:ci});await open(x.page);
+     const ids=await candidateIds(x.page);assert.ok(ids.includes('deadline-control'));assert.ok(ids.includes('document-control'));
+     for(const [id] of scenarios.slice(0,5)) assert.ok(!ids.includes(id),id);
+     await selectFilter(x.page,'protected');const names=await tidy(x.page).innerText();
+     for(const [id] of scenarios.slice(0,5))assert.ok(names.includes(id),id);
+     await x.context.close();
    });
    await assertLog('既存の「興味あり」を同じWorkerコード経由で隔離データだけに保存できる',async()=>{
      const a=await make(candidate,{init:()=>localStorage.setItem('money_copy_ledger_2026_end_edit_key_key_v1','fixture-key')});
