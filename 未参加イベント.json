@@ -27,19 +27,6 @@
       "attendanceStatus": "not_attended",
       "visitDates": [],
       "nameCodes": []
-    },
-    {
-      "id": "money-boxil-expo-finance-2026-autumn",
-      "date": "2026-11-11",
-      "endDate": "2026-11-12",
-      "dateText": "11月11日(水)～11月12日(木)",
-      "name": "BOXIL EXPO 財務・経理展 2026 秋",
-      "url": "https://event-page.jp/boxil_expo/office-2026-autumn",
-      "venue": "オンライン",
-      "category": "exhibition",
-      "attendanceStatus": "not_attended",
-      "visitDates": [],
-      "nameCodes": []
     }
   ]
 }
