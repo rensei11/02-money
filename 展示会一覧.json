@@ -1,5 +1,5 @@
 {
-  "dataVersion": "2026-12-23-web",
+  "dataVersion": "2026-12-25-web",
   "year": 2026,
   "events": [
     {
@@ -792,6 +792,29 @@
       "rating": "",
       "nightTime": "",
       "nightText": "付与時期：未確認。\n備考：案内メールの「ご登録特典キャンペーン」。専用申込フォームのURLや受領条件は公開公式ページで未確認。\n\nリノス1名　　原口 秀行\nアシスト1名　杉浦 直樹\nトラスト1名　浅見 正樹",
+      "attendanceStatus": "",
+      "visitDates": [],
+      "_kinds": [
+        "exhibition"
+      ]
+    },
+    {
+      "id": "money-it-trend-expo-2027-spring",
+      "date": "2027-03-02",
+      "endDate": "2027-03-05",
+      "dateText": "3月2日(火)～3月5日(金)",
+      "name": "ITトレンドEXPO2027 Spring（春）",
+      "url": "https://it.expo.it-trend.jp/",
+      "venue": "オンライン",
+      "conditionLines": [
+        "特典：Amazonギフトカード1,000円分｜参加登録順で先着5,000名、条件達成者。",
+        "条件：会社ドメインのメールで登録し、会期中（3/2 0:00～3/5 23:59）にオンライン会場へログインして参加。1人1回。",
+        "注意：会社・登録情報・参加実績が確認できない場合は対象外。",
+        "公式規約：https://it.expo.it-trend.jp/term/campaign/first-come-first-served"
+      ],
+      "rating": "",
+      "nightTime": "",
+      "nightText": "付与時期：具体的な発送日は未公表。登録メールへギフト番号を送付。\n備考：過去参加者向け登録導線あり。",
       "attendanceStatus": "",
       "visitDates": [],
       "_kinds": [
