@@ -225,7 +225,6 @@ function loadUiState(){
     if(typeof v.highOnly==='boolean')highOnly=v.highOnly;
     if(Number.isInteger(v.listStartYear)&&v.listStartYear>=2000&&v.listStartYear<=2100)listStartYear=v.listStartYear;
     if(Number.isInteger(v.listStartMonth)&&v.listStartMonth>=0&&v.listStartMonth<=12)listStartMonth=v.listStartMonth;
-
     if(Number.isInteger(v.calendarBaseYear)&&v.calendarBaseYear>=2000&&v.calendarBaseYear<=2100)calendarBaseYear=v.calendarBaseYear;
     if(Number.isInteger(v.calendarBaseMonth)&&v.calendarBaseMonth>=1&&v.calendarBaseMonth<=12)calendarBaseMonth=v.calendarBaseMonth;
   }catch(_){}
@@ -1744,7 +1743,6 @@ function render(){
   }
 
   let list=events.slice().filter(e=>passesCommonFilters(e)&&passesHighOnly(e,'all')&&passesListStart(e.date));
-
   list.sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999')||compareVenue(a,b));
 
   let html='',month='';
