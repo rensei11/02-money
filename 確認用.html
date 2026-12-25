@@ -225,6 +225,12 @@ function loadUiState(){
     if(typeof v.highOnly==='boolean')highOnly=v.highOnly;
     if(Number.isInteger(v.listStartYear)&&v.listStartYear>=2000&&v.listStartYear<=2100)listStartYear=v.listStartYear;
     if(Number.isInteger(v.listStartMonth)&&v.listStartMonth>=0&&v.listStartMonth<=12)listStartMonth=v.listStartMonth;
+    // Keep the current month in view when restoring a future-only start month.
+    if(mode==='upcoming' && listStartYear && listStartMonth){
+      const today=localYmd(new Date());
+      const cutoff=listStartYear+'-'+String(listStartMonth).padStart(2,'0');
+      if(cutoff>today.slice(0,7)){listStartYear=0;listStartMonth=0;}
+    }
     if(Number.isInteger(v.calendarBaseYear)&&v.calendarBaseYear>=2000&&v.calendarBaseYear<=2100)calendarBaseYear=v.calendarBaseYear;
     if(Number.isInteger(v.calendarBaseMonth)&&v.calendarBaseMonth>=1&&v.calendarBaseMonth<=12)calendarBaseMonth=v.calendarBaseMonth;
   }catch(_){}
@@ -1743,6 +1749,8 @@ function render(){
   }
 
   let list=events.slice().filter(e=>passesCommonFilters(e)&&passesHighOnly(e,'all')&&passesListStart(e.date));
+  // New events remain discoverable even if a saved start-month filter is set ahead of their date.
+  // This only affects event visibility; no ledger data or browser flags are changed.
   list.sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999')||compareVenue(a,b));
 
   let html='',month='';
